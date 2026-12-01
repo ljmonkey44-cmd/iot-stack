@@ -1,10 +1,18 @@
 # IoT Stack – měření kvality vzduchu v cloudu
 
 Kompletní IoT řetězec od senzoru po dashboard: ESP32 měří CO₂, teplotu a vlhkost,
-posílá je přes MQTT do cloudu, Node-RED je zpracuje a uloží do PostgreSQL
-a Grafana z nich kreslí živé dashboardy.
+posílá je přes MQTT do cloudu, Node-RED je zpracuje a uloží do PostgreSQL.
+Data zobrazuje vlastní webový dashboard (Node.js API + Chart.js) a pro
+pokročilou analýzu i Grafana.
 
-![Dashboard](docs/dashboard.png)
+![Vlastní dashboard](docs/web-dashboard.png)
+
+*Vlastní dashboard: aktuální hodnoty s doporučením, průběh CO₂ s limitem
+1000 ppm a statistiky za zvolené období.*
+
+![Grafana](docs/dashboard.png)
+
+*Grafana dashboard nad stejnými daty.*
 
 Celý serverový stack běží v Dockeru na jednom virtuálním serveru (Google Cloud,
 Ubuntu 24.04 LTS) a spouští se jedním příkazem.
@@ -25,6 +33,7 @@ flowchart LR
         N["Node-RED<br/>zpracování"]
         P[("PostgreSQL<br/>iot_db")]
         C["Caddy<br/>HTTPS proxy"]
+        W["Web<br/>Node.js API + stránka"]
         G["Grafana<br/>dashboardy"]
         A["pgAdmin"]
         PT["Portainer"]
@@ -34,10 +43,12 @@ flowchart LR
     S -- "MQTT · internet :1883" --> M
     M -- "home/#" --> N
     N -- "INSERT" --> P
+    P -- "SELECT (web_reader)" --> W
     P --> G
     P --> A
     U -- "HTTPS :443" --> C
-    C --> G
+    C -- "DOMÉNA" --> W
+    C -- "grafana.DOMÉNA" --> G
 ```
 
 Zařízení má dvě nezávislá MQTT spojení: jedno do lokálního Home Assistantu
@@ -51,11 +62,12 @@ Spojení do cloudu navazuje vždy zařízení, takže doma není potřeba oteví
 |------------|-----------------------------------------|--------|------------|
 | Mosquitto  | MQTT broker, příjem dat ze zařízení     | 1883   | internet (heslo + ACL) |
 | Caddy      | reverse proxy, automatický HTTPS certifikát | 80, 443 | internet |
-| Grafana    | dashboardy a vizualizace                | 3000   | jen přes Caddy (HTTPS + přihlášení) |
+| Web        | vlastní dashboard (Node.js + Express + Chart.js) | 8080 | jen přes Caddy na `DOMÉNA` (HTTPS + přihlášení) |
+| Grafana    | dashboardy a vizualizace                | 3000   | jen přes Caddy na `grafana.DOMÉNA` (HTTPS + přihlášení) |
 | Node-RED   | zpracování zpráv a zápis do DB          | 1880   | jen SSH tunel |
 | pgAdmin    | webová správa databáze                  | 5050   | jen SSH tunel |
 | Portainer  | webová správa Docker kontejnerů         | 9443   | jen SSH tunel |
-| PostgreSQL | ukládání měření                         | 5432   | jen interní Docker síť |
+| PostgreSQL | ukládání měření                         | 5432   | interní Docker síť + localhost serveru (vývoj přes SSH tunel) |
 
 ## Datový kontrakt
 
@@ -85,13 +97,27 @@ Spojení do cloudu navazuje vždy zařízení, takže doma není potřeba oteví
 
 Čas doplňuje databáze při zápisu, protože zařízení nemá přesné hodiny.
 
+**REST API vlastního dashboardu** (viz [`web/server.js`](web/server.js))
+
+| Endpoint | Vrací |
+|----------|-------|
+| `GET /api/latest` | poslední měření |
+| `GET /api/history?range=1h\|24h\|7d` | časovou řadu pro graf, průměrovanou (1 min / 5 min / 30 min) |
+| `GET /api/stats?range=…` | průměr, minimum, maximum a minuty nad 1000 ppm |
+| `GET /api/status` | zda je senzor online (měření mladší než 2 min) |
+
+API se k databázi připojuje jako uživatel `web_reader`, který smí jen `SELECT`.
+Rozsahy se berou jen ze seznamu povolených hodnot a ostatní vstupy se předávají
+jako parametry dotazu (ochrana proti SQL injection).
+
 ## Instalace od nuly
 
 ### 1. Server
 
 - VM s Ubuntu 24.04 LTS (stačí e2-small: 2 vCPU, 2 GB RAM, 20 GB disk)
 - Ve firewallu povolené příchozí TCP porty: `22, 80, 443, 1883` (nic dalšího!)
-- Doména, která ukazuje na IP serveru (stačí zdarma, např. [DuckDNS](https://www.duckdns.org))
+- Doména, která ukazuje na IP serveru, včetně subdomény `grafana.` (stačí zdarma,
+  např. [DuckDNS](https://www.duckdns.org), které subdomény podporuje automaticky)
 - Docker:
 
 ```bash
@@ -116,6 +142,13 @@ cp .env.example .env
 nano .env          # doplnit DOMAIN a hesla (openssl rand -hex 12)
 ```
 
+Hash hesla pro přihlášení na dashboard (do `.env` jako `WEB_PASSWORD_HASH`,
+v jednoduchých uvozovkách):
+
+```bash
+docker run --rm caddy:2 caddy hash-password
+```
+
 ### 3. Uživatelé MQTT
 
 ```bash
@@ -131,9 +164,21 @@ sudo chmod 0600 mosquitto/config/passwd
 ### 4. Spuštění
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 docker compose ps
 docker compose logs caddy | grep -i "certificate obtained"   # HTTPS certifikát
+```
+
+Databázový uživatel pro web (jen pro čtení, heslo = `WEB_DB_PASSWORD` z `.env`):
+
+```bash
+docker exec -i postgres psql -U postgres -d iot_db <<EOF
+CREATE ROLE web_reader LOGIN PASSWORD 'HESLO';
+GRANT CONNECT ON DATABASE iot_db TO web_reader;
+GRANT USAGE ON SCHEMA public TO web_reader;
+GRANT SELECT ON sensor_data TO web_reader;
+EOF
+docker compose restart web
 ```
 
 Grafana je pak dostupná na `https://DOMENA` (Caddy si certifikát
@@ -158,6 +203,7 @@ Host iot
     LocalForward 1880 localhost:1880
     LocalForward 5050 localhost:5050
     LocalForward 9443 localhost:9443
+    LocalForward 5432 localhost:5432
 ```
 
 Dokud je okno otevřené, fungují v prohlížeči:
@@ -171,10 +217,24 @@ Dokud je okno otevřené, fungují v prohlížeči:
   a importovat flow ze složky [`nodered/`](nodered/).
   Připojení: MQTT broker `mosquitto:1883` (uživatel `nodered`),
   databáze `postgres:5432 / iot_db` (uživatel `postgres`, SSL vypnuto).
-- **Grafana** (`https://DOMENA`) – přidat data source PostgreSQL
+- **Grafana** (`https://grafana.DOMENA`) – přidat data source PostgreSQL
   (`postgres:5432`, `iot_db`, SSL `disable`) a importovat dashboard
   ze složky [`grafana/dashboards/`](grafana/dashboards/).
 - **pgAdmin** (`http://localhost:5050`) – zaregistrovat server s hostem `postgres`.
+
+## Vývoj vlastního dashboardu
+
+Web se vyvíjí lokálně na PC proti reálné databázi přes SSH tunel (port 5432):
+
+```powershell
+cd web
+npm install
+# web/.env: PGHOST=localhost, PGPORT=5432, PGDATABASE=iot_db,
+#           PGUSER=web_reader, PGPASSWORD=..., PORT=8080
+npm run dev        # http://localhost:8080, restart při každé změně server.js
+```
+
+Nasazení na server: `git push`, na serveru `git pull && docker compose up -d --build web`.
 
 ## Užitečné příkazy
 
@@ -200,14 +260,17 @@ docker exec postgres pg_dump -U postgres iot_db > backup_$(date +%F).sql
 - PostgreSQL není publikovaný vůbec, Node-RED, pgAdmin a Portainer jen na
   localhost (přístup přes SSH tunel). Do internetu jsou otevřené jen
   MQTT, SSH a Caddy (80/443).
-- Grafana je dostupná jen přes HTTPS (Caddy + Let's Encrypt), přihlašovací
-  údaje tak neputují internetem v čitelné podobě.
+- Web i Grafana jsou dostupné jen přes HTTPS (Caddy + Let's Encrypt),
+  přihlašovací údaje tak neputují internetem v čitelné podobě.
+- Vlastní dashboard je za přihlášením (Caddy `basic_auth`), protože průběh CO₂
+  prozrazuje, kdy je někdo doma. Web čte z DB jako uživatel jen pro čtení.
 - Poučení z reálného incidentu: [`docs/INCIDENT.md`](docs/INCIDENT.md).
 
 ## Další rozvoj
 
 - [ ] TLS pro MQTT (port 8883) – firmware je připravený
 - [x] Doména a HTTPS (Let's Encrypt) pro Grafanu
+- [x] Vlastní webový dashboard (Node.js API + Chart.js)
 - [ ] Data z Aqara FP2 (přítomnost) přes Home Assistant `mqtt_statestream`
 - [ ] TimescaleDB pro efektivní práci s časovými řadami
 - [ ] Panel online/offline stavu zařízení
