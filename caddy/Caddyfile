@@ -1,6 +1,15 @@
 # Reverse proxy s automatickým HTTPS (Let's Encrypt).
-# Doména se bere z proměnné DOMAIN v souboru .env.
+# Hodnoty se berou z proměnných v souboru .env.
 
+# Vlastní dashboard – za přihlášením (data prozrazují, kdy je někdo doma)
 {$DOMAIN} {
+	basic_auth {
+		{$WEB_USER} {$WEB_PASSWORD_HASH}
+	}
+	reverse_proxy web:8080
+}
+
+# Grafana – má vlastní přihlášení
+grafana.{$DOMAIN} {
 	reverse_proxy grafana:3000
 }

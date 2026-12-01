@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="cs" class="bg-slate-950">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kvalita vzduchu · pokoj</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 antialiased">
+  <main class="mx-auto max-w-5xl px-4 py-8 space-y-6">
+
+    <!-- Hlavička -->
+    <header class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-semibold tracking-tight">Kvalita vzduchu · pokoj</h1>
+        <p id="updated" class="text-sm text-slate-400">Načítám…</p>
+      </div>
+      <span id="status" class="inline-flex items-center gap-2 rounded-full bg-slate-800 px-3 py-1 text-sm text-slate-300">
+        <span id="status-dot" class="h-2 w-2 rounded-full bg-slate-500"></span>
+        <span id="status-text">Zjišťuji stav…</span>
+      </span>
+    </header>
+
+    <!-- Aktuální hodnoty -->
+    <section class="grid gap-4 sm:grid-cols-3">
+      <div id="card-co2" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 transition-colors">
+        <p class="text-sm text-slate-400">CO₂</p>
+        <p class="mt-1 text-4xl font-semibold"><span id="co2">–</span> <span class="text-base font-normal text-slate-400">ppm</span></p>
+        <p id="co2-hint" class="mt-2 text-sm text-slate-400">&nbsp;</p>
+      </div>
+      <div id="card-temp" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 transition-colors">
+        <p class="text-sm text-slate-400">Teplota</p>
+        <p class="mt-1 text-4xl font-semibold"><span id="temp">–</span> <span class="text-base font-normal text-slate-400">°C</span></p>
+        <p id="temp-hint" class="mt-2 text-sm text-slate-400">&nbsp;</p>
+      </div>
+      <div id="card-hum" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 transition-colors">
+        <p class="text-sm text-slate-400">Vlhkost</p>
+        <p class="mt-1 text-4xl font-semibold"><span id="hum">–</span> <span class="text-base font-normal text-slate-400">%</span></p>
+        <p id="hum-hint" class="mt-2 text-sm text-slate-400">&nbsp;</p>
+      </div>
+    </section>
+
+    <!-- Graf CO2 -->
+    <section class="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-medium">CO₂ v čase</h2>
+        <div id="ranges" class="flex gap-1 rounded-lg bg-slate-800 p-1 text-sm">
+          <button data-range="1h"  class="rounded-md px-3 py-1 text-slate-300 hover:text-white">1 h</button>
+          <button data-range="24h" class="rounded-md px-3 py-1 text-slate-300 hover:text-white">24 h</button>
+          <button data-range="7d"  class="rounded-md px-3 py-1 text-slate-300 hover:text-white">7 dní</button>
+        </div>
+      </div>
+      <div class="relative h-72"><canvas id="chart-co2"></canvas></div>
+    </section>
+
+    <!-- Graf teplota + vlhkost -->
+    <section class="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+      <h2 class="mb-4 text-lg font-medium">Teplota a vlhkost</h2>
+      <div class="relative h-56"><canvas id="chart-climate"></canvas></div>
+    </section>
+
+    <!-- Statistiky -->
+    <section class="grid gap-4 sm:grid-cols-4">
+      <div class="rounded-xl bg-slate-900 p-4"><p class="text-xs text-slate-400">Průměr CO₂</p><p id="s-avg" class="mt-1 text-xl font-semibold">–</p></div>
+      <div class="rounded-xl bg-slate-900 p-4"><p class="text-xs text-slate-400">Minimum</p><p id="s-min" class="mt-1 text-xl font-semibold">–</p></div>
+      <div class="rounded-xl bg-slate-900 p-4"><p class="text-xs text-slate-400">Maximum</p><p id="s-max" class="mt-1 text-xl font-semibold">–</p></div>
+      <div class="rounded-xl bg-slate-900 p-4"><p class="text-xs text-slate-400">Nad 1000 ppm</p><p id="s-over" class="mt-1 text-xl font-semibold">–</p></div>
+    </section>
+
+    <footer class="pt-4 text-center text-xs text-slate-500">
+      ESP32 + SCD41 → MQTT → Node-RED → PostgreSQL → tato stránka · obnovuje se každých 30 s
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

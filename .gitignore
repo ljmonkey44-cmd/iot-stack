@@ -6,3 +6,6 @@ mosquitto/config/passwd
 mosquitto/data/
 mosquitto/log/
 *.log
+
+# Node.js
+node_modules/
