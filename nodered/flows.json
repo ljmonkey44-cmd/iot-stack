@@ -1,13 +1,13 @@
 [
     {
-        "id": "f6f2187d.f17ca8",
+        "id": "a0cc17f288a73e89",
         "type": "tab",
         "label": "Flow 1",
         "disabled": false,
         "info": ""
     },
     {
-        "id": "f2b78f33e714e911",
+        "id": "f481c6afe8ae046a",
         "type": "postgreSQLConfig",
         "name": "",
         "host": "postgres",
@@ -32,7 +32,7 @@
         "passwordEnv": ""
     },
     {
-        "id": "6734a09e12194286",
+        "id": "72fe7d31be49ad9b",
         "type": "mqtt-broker",
         "name": "cloud-mosquitto",
         "broker": "mosquitto",
@@ -63,9 +63,10 @@
         "sessionExpiry": ""
     },
     {
-        "id": "46f501bdf43201ce",
+        "id": "a02c6b772f0106e3",
         "type": "inject",
-        "z": "f6f2187d.f17ca8",
+        "z": "a0cc17f288a73e89",
+        "d": true,
         "name": "",
         "props": [
             {
@@ -87,14 +88,14 @@
         "y": 520,
         "wires": [
             [
-                "aec3d8f50cdfcb83"
+                "527f09e953804b34"
             ]
         ]
     },
     {
-        "id": "30be23ed7161b4dc",
+        "id": "bbb37e1055a3b4e4",
         "type": "debug",
-        "z": "f6f2187d.f17ca8",
+        "z": "a0cc17f288a73e89",
         "name": "debug 1",
         "active": true,
         "tosidebar": true,
@@ -109,9 +110,9 @@
         "wires": []
     },
     {
-        "id": "aec3d8f50cdfcb83",
+        "id": "527f09e953804b34",
         "type": "function",
-        "z": "f6f2187d.f17ca8",
+        "z": "a0cc17f288a73e89",
         "name": "function 1",
         "func": "let t = context.get('t') ?? 22;\nlet h = context.get('h') ?? 50;\nt += (Math.random() - 0.5) * 0.4;\nh += (Math.random() - 0.5) * 1.0;\nh = Math.min(90, Math.max(20, h));\ncontext.set('t', t);\ncontext.set('h', h);\n\nmsg.query = 'INSERT INTO sensor_data (device, temperature, humidity) VALUES ($1, $2, $3)';\nmsg.params = ['sensor-1', +t.toFixed(2), +h.toFixed(2)];\nreturn msg;",
         "outputs": 1,
@@ -124,17 +125,17 @@
         "y": 520,
         "wires": [
             [
-                "7057b27de8442861"
+                "30dcd862bbaf0ed9"
             ]
         ]
     },
     {
-        "id": "7057b27de8442861",
+        "id": "30dcd862bbaf0ed9",
         "type": "postgresql",
-        "z": "f6f2187d.f17ca8",
+        "z": "a0cc17f288a73e89",
         "name": "",
         "query": "SELECT * FROM ;",
-        "postgreSQLConfig": "f2b78f33e714e911",
+        "postgreSQLConfig": "f481c6afe8ae046a",
         "split": false,
         "rowsPerMsg": 1,
         "outputs": 1,
@@ -142,19 +143,19 @@
         "y": 520,
         "wires": [
             [
-                "30be23ed7161b4dc"
+                "bbb37e1055a3b4e4"
             ]
         ]
     },
     {
-        "id": "8e75a450b35bb87c",
+        "id": "727bc335865ff4bc",
         "type": "mqtt in",
-        "z": "f6f2187d.f17ca8",
+        "z": "a0cc17f288a73e89",
         "name": "",
         "topic": "home/co2-sensor/state",
         "qos": "2",
         "datatype": "json",
-        "broker": "6734a09e12194286",
+        "broker": "72fe7d31be49ad9b",
         "nl": false,
         "rap": true,
         "rh": 0,
@@ -163,15 +164,15 @@
         "y": 700,
         "wires": [
             [
-                "575471d36969d7da",
-                "d7c0897c7208b45d"
+                "4f1b5b7dacb6c0a8",
+                "0dd945268857fd65"
             ]
         ]
     },
     {
-        "id": "575471d36969d7da",
+        "id": "4f1b5b7dacb6c0a8",
         "type": "function",
-        "z": "f6f2187d.f17ca8",
+        "z": "a0cc17f288a73e89",
         "name": "function 2",
         "func": "const p = msg.payload;\nmsg.query = 'INSERT INTO sensor_data (device, temperature, humidity, co2) VALUES ($1, $2, $3, $4)';\nmsg.params = [p.device, p.temperature, p.humidity, p.co2];\nreturn msg;",
         "outputs": 1,
@@ -184,17 +185,17 @@
         "y": 720,
         "wires": [
             [
-                "9274d317d285ab44"
+                "d533a329b244f291"
             ]
         ]
     },
     {
-        "id": "9274d317d285ab44",
+        "id": "d533a329b244f291",
         "type": "postgresql",
-        "z": "f6f2187d.f17ca8",
+        "z": "a0cc17f288a73e89",
         "name": "",
         "query": "SELECT * FROM ;",
-        "postgreSQLConfig": "f2b78f33e714e911",
+        "postgreSQLConfig": "f481c6afe8ae046a",
         "split": false,
         "rowsPerMsg": 1,
         "outputs": 1,
@@ -205,9 +206,9 @@
         ]
     },
     {
-        "id": "d7c0897c7208b45d",
+        "id": "0dd945268857fd65",
         "type": "debug",
-        "z": "f6f2187d.f17ca8",
+        "z": "a0cc17f288a73e89",
         "name": "debug 2",
         "active": true,
         "tosidebar": true,
@@ -222,7 +223,64 @@
         "wires": []
     },
     {
-        "id": "8bc531f17a617d96",
+        "id": "1aacd80bb7a4c7e5",
+        "type": "mqtt in",
+        "z": "a0cc17f288a73e89",
+        "name": "LoRa uplink",
+        "topic": "home/lora/uplink",
+        "qos": "2",
+        "datatype": "json",
+        "broker": "72fe7d31be49ad9b",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 370,
+        "y": 1040,
+        "wires": [
+            [
+                "21d29d7eb4a3f088"
+            ]
+        ]
+    },
+    {
+        "id": "21d29d7eb4a3f088",
+        "type": "function",
+        "z": "a0cc17f288a73e89",
+        "name": "function 3",
+        "func": "const p = msg.payload;\nif (p.temperature === undefined) return null;   // jiný typ zprávy, ignorovat\n\nmsg.query = 'INSERT INTO sensor_data (device, temperature, humidity) VALUES ($1, $2, $3)';\nmsg.params = [p.deviceName || p.devEUI, p.temperature, p.humidity];\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 600,
+        "y": 1060,
+        "wires": [
+            [
+                "c80101673c12464c"
+            ]
+        ]
+    },
+    {
+        "id": "c80101673c12464c",
+        "type": "postgresql",
+        "z": "a0cc17f288a73e89",
+        "name": "",
+        "query": "SELECT * FROM ;",
+        "postgreSQLConfig": "f481c6afe8ae046a",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 830,
+        "y": 1060,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "eae6f50cea3385e7",
         "type": "global-config",
         "env": [],
         "modules": {
