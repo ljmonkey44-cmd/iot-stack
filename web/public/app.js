@@ -1,7 +1,10 @@
 // Frontend dashboardu: stahuje data z /api a vykresluje je.
+// Dvě zařízení: pokoj (stolní společník, CO2) a venek (LoRaWAN senzor EM300).
+const ROOM = 'co2-sensor';
+const OUT = 'em300-venku';
 const REFRESH_MS = 30_000;
 let currentRange = '24h';
-let co2Chart, climateChart;
+let co2Chart, tempChart, humChart;
 
 // ---------- pomocné funkce ----------
 const $ = (id) => document.getElementById(id);
@@ -9,6 +12,7 @@ const fmtTime = (iso, withDate) =>
   new Date(iso).toLocaleString('cs-CZ', withDate
     ? { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }
     : { hour: '2-digit', minute: '2-digit' });
+const fmt1 = (v) => v.toFixed(1).replace('.', ',');
 
 async function getJSON(url) {
   const res = await fetch(url);
@@ -16,15 +20,23 @@ async function getJSON(url) {
   return res.json();
 }
 
+// Absolutní vlhkost v g/m³ (kolik vody je ve vzduchu doopravdy).
+// Díky ní jde porovnat vzduch venku a uvnitř, i když mají jinou teplotu.
+function absHumidity(t, rh) {
+  return (6.112 * Math.exp((17.67 * t) / (t + 243.5)) * rh * 2.1674) / (273.15 + t);
+}
+
 // Barva karty podle hodnoty: 'good' | 'warn' | 'bad'
 const STYLES = {
   good: 'border-emerald-700/60 bg-emerald-950/40',
   warn: 'border-amber-600/60 bg-amber-950/40',
   bad:  'border-red-600/60 bg-red-950/40',
+  none: 'border-slate-800 bg-slate-900',
 };
+const ALL_STYLE_CLASSES = [...new Set(Object.values(STYLES).join(' ').split(' '))];
 function setLevel(cardId, level) {
   const card = $(cardId);
-  card.classList.remove(...Object.values(STYLES).join(' ').split(' '), 'border-slate-800', 'bg-slate-900');
+  card.classList.remove(...ALL_STYLE_CLASSES);
   card.classList.add(...STYLES[level].split(' '));
 }
 
@@ -38,25 +50,75 @@ const HUM_HINT  = { good: 'Ideální vlhkost', warn: (v) => v < 40 ? 'Sušší v
                     bad: (v) => v < 30 ? 'Velmi suchý vzduch' : 'Riziko plísní' };
 const hint = (map, level, v) => typeof map[level] === 'function' ? map[level](v) : map[level];
 
-// ---------- aktuální hodnoty a stav ----------
+function setStatus(dotId, textId, s, label) {
+  $(dotId).className = `h-2 w-2 rounded-full ${s.online ? 'bg-emerald-400' : 'bg-red-500'}`;
+  if (s.age_seconds == null) { $(textId).textContent = `${label}: zatím bez dat`; return; }
+  $(textId).textContent = s.online
+    ? `${label} online`
+    : `${label} offline (${Math.round(s.age_seconds / 60)} min)`;
+}
+
+// ---------- aktuální hodnoty ----------
 async function loadLatest() {
-  const [d, s] = await Promise.all([getJSON('/api/latest'), getJSON('/api/status')]);
-  if (!d) return;
+  const [room, roomStatus, out, outStatus] = await Promise.all([
+    getJSON(`/api/latest?device=${ROOM}`),
+    getJSON(`/api/status?device=${ROOM}`),
+    getJSON(`/api/latest?device=${OUT}`),
+    getJSON(`/api/status?device=${OUT}`),
+  ]);
 
-  $('co2').textContent  = Math.round(d.co2);
-  $('temp').textContent = d.temperature.toFixed(1).replace('.', ',');
-  $('hum').textContent  = Math.round(d.humidity);
+  // Pokoj
+  if (room) {
+    $('co2').textContent  = Math.round(room.co2);
+    $('temp').textContent = fmt1(room.temperature);
+    $('hum').textContent  = Math.round(room.humidity);
+    const lc = co2Level(room.co2), lt = tempLevel(room.temperature), lh = humLevel(room.humidity);
+    setLevel('card-co2', lc);  $('co2-hint').textContent  = hint(CO2_HINT, lc, room.co2);
+    setLevel('card-temp', lt); $('temp-hint').textContent = hint(TEMP_HINT, lt, room.temperature);
+    setLevel('card-hum', lh);  $('hum-hint').textContent  = hint(HUM_HINT, lh, room.humidity);
+    $('updated').textContent = `Poslední měření: ${fmtTime(room.ts, true)}`;
+  }
+  setStatus('status-dot', 'status-text', roomStatus, 'Senzor v pokoji');
+  setStatus('out-status-dot', 'out-status-text', outStatus, 'Venkovní senzor');
 
-  const lc = co2Level(d.co2), lt = tempLevel(d.temperature), lh = humLevel(d.humidity);
-  setLevel('card-co2', lc);  $('co2-hint').textContent  = hint(CO2_HINT, lc, d.co2);
-  setLevel('card-temp', lt); $('temp-hint').textContent = hint(TEMP_HINT, lt, d.temperature);
-  setLevel('card-hum', lh);  $('hum-hint').textContent  = hint(HUM_HINT, lh, d.humidity);
+  // Venek a porovnání
+  if (!out) {
+    $('vent-title').textContent = 'Čekám na data';
+    $('vent-text').textContent = 'Venkovní senzor zatím nic neposlal.';
+    setLevel('card-vent', 'none');
+    return;
+  }
+  $('out-temp').textContent = fmt1(out.temperature);
+  $('out-hum').textContent  = Math.round(out.humidity);
+  const ahOut = absHumidity(out.temperature, out.humidity);
+  $('out-abs').textContent = `${fmt1(ahOut)} g vody v m³ vzduchu`;
 
-  $('updated').textContent = `Poslední měření: ${fmtTime(d.ts, true)}`;
-  $('status-dot').className  = `h-2 w-2 rounded-full ${s.online ? 'bg-emerald-400' : 'bg-red-500'}`;
-  $('status-text').textContent = s.online
-    ? 'Senzor online'
-    : `Senzor offline (${Math.round(s.age_seconds / 60)} min)`;
+  if (!room) return;
+  const diff = room.temperature - out.temperature;
+  $('out-temp-diff').textContent = Math.abs(diff) < 0.5
+    ? 'Stejně jako v pokoji'
+    : `O ${fmt1(Math.abs(diff))} °C ${diff > 0 ? 'chladněji' : 'tepleji'} než v pokoji`;
+
+  // Doporučení k větrání: CO2 + co větrání udělá s vlhkostí v pokoji
+  const ahIn = absHumidity(room.temperature, room.humidity);
+  const drier = ahOut < ahIn;
+  const humEffect = drier
+    ? 'Venku je sušší vzduch, vlhkost v pokoji klesne.'
+    : 'Venku je vlhčí vzduch, vlhkost v pokoji stoupne.';
+
+  if (room.co2 >= 1000) {
+    $('vent-title').textContent = room.co2 >= 1500 ? 'Vyvětrej hned' : 'Vyvětrej';
+    $('vent-text').textContent = `CO₂ je ${Math.round(room.co2)} ppm. ${humEffect}`;
+    setLevel('card-vent', room.co2 >= 1500 ? 'bad' : 'warn');
+  } else if (room.humidity > 60 && drier) {
+    $('vent-title').textContent = 'Vyvětrej kvůli vlhkosti';
+    $('vent-text').textContent = humEffect;
+    setLevel('card-vent', 'warn');
+  } else {
+    $('vent-title').textContent = 'Není potřeba';
+    $('vent-text').textContent = `CO₂ je v pořádku. ${humEffect}`;
+    setLevel('card-vent', 'good');
+  }
 }
 
 // ---------- grafy ----------
@@ -66,55 +128,67 @@ const baseOptions = {
   responsive: true,
   maintainAspectRatio: false,
   interaction: { mode: 'index', intersect: false },
+  spanGaps: true,
   plugins: { legend: { labels: { color: tickColor, boxWidth: 12 } } },
   scales: {
     x: { ticks: { color: tickColor, maxTicksLimit: 8 }, grid: { display: false } },
     y: { ticks: { color: tickColor }, grid: { color: gridColor } },
   },
 };
+const line = (label, data, color, extra = {}) => ({
+  label, data, borderColor: color, tension: 0.3, pointRadius: 0, borderWidth: 2, ...extra,
+});
 
-async function loadHistory() {
-  const rows = await getJSON(`/api/history?range=${currentRange}`);
-  const labels = rows.map((r) => fmtTime(r.t, currentRange === '7d'));
-
-  const co2Data = {
-    labels,
-    datasets: [
-      { label: 'CO₂ (ppm)', data: rows.map((r) => r.co2), borderColor: '#f59e0b',
-        backgroundColor: 'rgba(245,158,11,0.12)', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 2 },
-      { label: 'Limit 1000 ppm', data: rows.map(() => 1000), borderColor: '#ef4444',
-        borderDash: [6, 6], pointRadius: 0, borderWidth: 1, fill: false },
-    ],
-  };
-  const climateData = {
-    labels,
-    datasets: [
-      { label: 'Teplota (°C)', data: rows.map((r) => r.temperature), borderColor: '#38bdf8',
-        yAxisID: 'y', tension: 0.3, pointRadius: 0, borderWidth: 2 },
-      { label: 'Vlhkost (%)', data: rows.map((r) => r.humidity), borderColor: '#34d399',
-        yAxisID: 'y1', tension: 0.3, pointRadius: 0, borderWidth: 2 },
-    ],
-  };
-
-  if (!co2Chart) {
-    co2Chart = new Chart($('chart-co2'), { type: 'line', data: co2Data, options: baseOptions });
-    climateChart = new Chart($('chart-climate'), {
-      type: 'line', data: climateData,
-      options: { ...baseOptions, scales: {
-        x: baseOptions.scales.x,
-        y:  { position: 'left',  ticks: { color: '#38bdf8' }, grid: { color: gridColor } },
-        y1: { position: 'right', ticks: { color: '#34d399' }, grid: { display: false } },
-      } },
-    });
-  } else {
-    co2Chart.data = co2Data;         co2Chart.update('none');
-    climateChart.data = climateData; climateChart.update('none');
-  }
+// Spojí dvě časové řady podle času (každé zařízení měří v jiném rytmu)
+function merge(a, b) {
+  const ma = new Map(a.map((r) => [r.t, r]));
+  const mb = new Map(b.map((r) => [r.t, r]));
+  const keys = [...new Set([...ma.keys(), ...mb.keys()])].sort();
+  return keys.map((t) => ({ t, room: ma.get(t), out: mb.get(t) }));
 }
 
-// ---------- statistiky ----------
+function upsert(chart, canvasId, data) {
+  if (chart) { chart.data = data; chart.update('none'); return chart; }
+  return new Chart($(canvasId), { type: 'line', data, options: baseOptions });
+}
+
+async function loadHistory() {
+  const [roomRows, outRows] = await Promise.all([
+    getJSON(`/api/history?device=${ROOM}&range=${currentRange}`),
+    getJSON(`/api/history?device=${OUT}&range=${currentRange}`),
+  ]);
+  const rows = merge(roomRows, outRows);
+  const labels = rows.map((r) => fmtTime(r.t, currentRange === '7d'));
+  const pick = (who, key) => rows.map((r) => r[who]?.[key] ?? null);
+
+  co2Chart = upsert(co2Chart, 'chart-co2', {
+    labels,
+    datasets: [
+      line('CO₂ v pokoji (ppm)', pick('room', 'co2'), '#f59e0b',
+        { backgroundColor: 'rgba(245,158,11,0.12)', fill: true }),
+      line('Limit 1000 ppm', rows.map(() => 1000), '#ef4444',
+        { borderDash: [6, 6], borderWidth: 1, fill: false }),
+    ],
+  });
+  tempChart = upsert(tempChart, 'chart-temp', {
+    labels,
+    datasets: [
+      line('Pokoj (°C)', pick('room', 'temperature'), '#f97316'),
+      line('Venku (°C)', pick('out', 'temperature'), '#38bdf8'),
+    ],
+  });
+  humChart = upsert(humChart, 'chart-hum', {
+    labels,
+    datasets: [
+      line('Pokoj (%)', pick('room', 'humidity'), '#34d399'),
+      line('Venku (%)', pick('out', 'humidity'), '#a78bfa'),
+    ],
+  });
+}
+
+// ---------- statistiky (CO2 v pokoji) ----------
 async function loadStats() {
-  const s = await getJSON(`/api/stats?range=${currentRange}`);
+  const s = await getJSON(`/api/stats?device=${ROOM}&range=${currentRange}`);
   $('s-avg').textContent = s.avg_co2 != null ? `${s.avg_co2} ppm` : '–';
   $('s-min').textContent = s.min_co2 != null ? `${s.min_co2} ppm` : '–';
   $('s-max').textContent = s.max_co2 != null ? `${s.max_co2} ppm` : '–';
@@ -122,7 +196,7 @@ async function loadStats() {
   $('s-over').textContent = m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
 }
 
-// ---------- přepínání rozsahu ----------
+// ---------- přepínání rozsahu (platí pro všechny grafy) ----------
 function highlightRange() {
   document.querySelectorAll('#ranges button').forEach((b) => {
     const active = b.dataset.range === currentRange;

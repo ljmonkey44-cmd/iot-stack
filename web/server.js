@@ -6,7 +6,14 @@ import pg from 'pg';
 
 const app = express();
 const pool = new pg.Pool();
-const DEVICE = process.env.DEVICE || 'co2-sensor';
+// Povolená zařízení (z URL bereme jen hodnoty z tohoto seznamu).
+// online = do kolika sekund od posledního měření je zařízení "online".
+const DEVICES = {
+  'co2-sensor':  { online: 120 },   // stolní společník, posílá každých 30 s
+  'em300-venku': { online: 1500 },  // LoRaWAN senzor venku, posílá à 1–10 min
+};
+const DEFAULT_DEVICE = 'co2-sensor';
+const device = (q) => (Object.hasOwn(DEVICES, q) ? q : DEFAULT_DEVICE);
 const PORT = process.env.PORT || 8080;
 
 // Povolené rozsahy (ochrana proti SQL injection: z URL bereme jen klíč).
@@ -20,6 +27,7 @@ const range = (q) => RANGES[q] ?? RANGES['24h'];
 
 // Poslední měření
 app.get('/api/latest', async (req, res, next) => {
+  const DEVICE = device(req.query.device);
   try {
     const { rows } = await pool.query(
       `SELECT ts, co2, temperature, humidity
@@ -33,9 +41,10 @@ app.get('/api/latest', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// Časová řada pro graf, průměrovaná do "kbelíků"
+// Časová řada pro graf, průměrovaná do "kbelíků" (?device=…&range=…)
 app.get('/api/history', async (req, res, next) => {
   const r = range(req.query.range);
+  const DEVICE = device(req.query.device);
   try {
     const { rows } = await pool.query(
       `SELECT to_timestamp(floor(extract(epoch FROM ts) / $3) * $3) AS t,
@@ -55,6 +64,7 @@ app.get('/api/history', async (req, res, next) => {
 // Statistiky za období
 app.get('/api/stats', async (req, res, next) => {
   const r = range(req.query.range);
+  const DEVICE = device(req.query.device);
   try {
     const { rows } = await pool.query(
       `SELECT round(avg(co2))::int AS avg_co2,
@@ -75,6 +85,7 @@ app.get('/api/stats', async (req, res, next) => {
 
 // Je senzor online? (poslední měření mladší než 2 minuty)
 app.get('/api/status', async (req, res, next) => {
+  const DEVICE = device(req.query.device);
   try {
     const { rows } = await pool.query(
       `SELECT max(ts) AS last_seen,
@@ -84,7 +95,7 @@ app.get('/api/status', async (req, res, next) => {
       [DEVICE]
     );
     const s = rows[0];
-    s.online = s.age_seconds !== null && s.age_seconds < 120;
+    s.online = s.age_seconds !== null && s.age_seconds < DEVICES[DEVICE].online;
     res.json(s);
   } catch (err) { next(err); }
 });

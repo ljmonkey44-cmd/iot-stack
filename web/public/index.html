@@ -41,6 +41,34 @@
       </div>
     </section>
 
+    <!-- Venku (LoRaWAN senzor EM300) -->
+    <section class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-medium">Venku <span class="text-sm font-normal text-slate-500">· LoRaWAN senzor</span></h2>
+        <span class="inline-flex items-center gap-2 rounded-full bg-slate-800 px-3 py-1 text-sm text-slate-300">
+          <span id="out-status-dot" class="h-2 w-2 rounded-full bg-slate-500"></span>
+          <span id="out-status-text">Zjišťuji stav…</span>
+        </span>
+      </div>
+      <div class="grid gap-4 sm:grid-cols-3">
+        <div class="rounded-2xl border border-sky-900/60 bg-sky-950/30 p-5">
+          <p class="text-sm text-slate-400">Teplota venku</p>
+          <p class="mt-1 text-4xl font-semibold"><span id="out-temp">–</span> <span class="text-base font-normal text-slate-400">°C</span></p>
+          <p id="out-temp-diff" class="mt-2 text-sm text-slate-400">&nbsp;</p>
+        </div>
+        <div class="rounded-2xl border border-sky-900/60 bg-sky-950/30 p-5">
+          <p class="text-sm text-slate-400">Vlhkost venku</p>
+          <p class="mt-1 text-4xl font-semibold"><span id="out-hum">–</span> <span class="text-base font-normal text-slate-400">%</span></p>
+          <p id="out-abs" class="mt-2 text-sm text-slate-400">&nbsp;</p>
+        </div>
+        <div id="card-vent" class="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <p class="text-sm text-slate-400">Větrání</p>
+          <p id="vent-title" class="mt-1 text-xl font-semibold">–</p>
+          <p id="vent-text" class="mt-2 text-sm text-slate-400">&nbsp;</p>
+        </div>
+      </div>
+    </section>
+
     <!-- Graf CO2 -->
     <section class="rounded-2xl border border-slate-800 bg-slate-900 p-5">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -54,10 +82,16 @@
       <div class="relative h-72"><canvas id="chart-co2"></canvas></div>
     </section>
 
-    <!-- Graf teplota + vlhkost -->
-    <section class="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-      <h2 class="mb-4 text-lg font-medium">Teplota a vlhkost</h2>
-      <div class="relative h-56"><canvas id="chart-climate"></canvas></div>
+    <!-- Porovnání pokoj vs. venek -->
+    <section class="grid gap-4 lg:grid-cols-2">
+      <div class="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <h2 class="mb-4 text-lg font-medium">Teplota: pokoj vs. venek</h2>
+        <div class="relative h-56"><canvas id="chart-temp"></canvas></div>
+      </div>
+      <div class="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <h2 class="mb-4 text-lg font-medium">Vlhkost: pokoj vs. venek</h2>
+        <div class="relative h-56"><canvas id="chart-hum"></canvas></div>
+      </div>
     </section>
 
     <!-- Statistiky -->
@@ -69,7 +103,7 @@
     </section>
 
     <footer class="pt-4 text-center text-xs text-slate-500">
-      ESP32 + SCD41 → MQTT → Node-RED → PostgreSQL → tato stránka · obnovuje se každých 30 s
+      ESP32 + SCD41 (Wi-Fi) a EM300 (LoRaWAN) → MQTT → Node-RED → PostgreSQL → tato stránka · obnovuje se každých 30 s
     </footer>
   </main>
 
