@@ -2,11 +2,19 @@
 # Spuštění:  docker compose up -d
 # Hesla a citlivé údaje jsou v souboru .env (vzor: .env.example)
 
+# Omezení logů kontejnerů: max. 3 soubory po 10 MB na službu
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   # --- Databáze --------------------------------------------------------------
   postgres:
     image: postgres:18
     container_name: postgres
+    logging: *default-logging
     restart: unless-stopped
     ports:
       - "127.0.0.1:5432:5432"
@@ -28,6 +36,7 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: mosquitto
+    logging: *default-logging
     restart: unless-stopped
     ports:
       - "1883:1883"
@@ -39,6 +48,7 @@ services:
   nodered:
     image: nodered/node-red
     container_name: nodered
+    logging: *default-logging
     restart: unless-stopped
     # jen localhost – přístup přes SSH tunel (viz README)
     ports:
@@ -55,6 +65,7 @@ services:
   grafana:
     image: grafana/grafana
     container_name: grafana
+    logging: *default-logging
     restart: unless-stopped
     # ven jde jen přes Caddy (HTTPS); localhost pro SSH tunel
     ports:
@@ -73,6 +84,7 @@ services:
   caddy:
     image: caddy:2
     container_name: caddy
+    logging: *default-logging
     restart: unless-stopped
     ports:
       - "80:80"
@@ -93,6 +105,7 @@ services:
   web:
     build: ./web
     container_name: web
+    logging: *default-logging
     restart: unless-stopped
     # žádný port ven – dostupný jen přes Caddy
     environment:
@@ -110,6 +123,7 @@ services:
   pgadmin:
     image: dpage/pgadmin4
     container_name: pgadmin
+    logging: *default-logging
     restart: unless-stopped
     # jen localhost – přístup přes SSH tunel (viz README)
     ports:
@@ -126,6 +140,7 @@ services:
   portainer:
     image: portainer/portainer-ce:lts
     container_name: portainer
+    logging: *default-logging
     restart: always
     # jen localhost – přístup přes SSH tunel (viz README)
     ports:
