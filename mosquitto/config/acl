@@ -6,3 +6,6 @@ topic write home/co2-sensor/#
 
 user nodered
 topic read home/#
+
+user gateway
+topic write home/lora/#
