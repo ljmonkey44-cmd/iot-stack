@@ -194,6 +194,14 @@ async function loadStats() {
   $('s-max').textContent = s.max_co2 != null ? `${s.max_co2} ppm` : '–';
   const m = s.minutes_over_1000;
   $('s-over').textContent = m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+
+  // Nejnižší a nejvyšší teplota venku za zvolené období
+  const o = await getJSON(`/api/stats?device=${OUT}&range=${currentRange}`);
+  const label = { '1h': 'hodinu', '24h': '24 h', '7d': '7 dní' }[currentRange];
+  $('out-temp-range').textContent = o.min_temp && o.max_temp
+    ? `Min ${fmt1(o.min_temp.value)} °C (${fmtTime(o.min_temp.ts, currentRange === '7d')}) · ` +
+      `max ${fmt1(o.max_temp.value)} °C (${fmtTime(o.max_temp.ts, currentRange === '7d')}) za ${label}`
+    : '\u00a0';
 }
 
 // ---------- GPS tracker: mapa s trasou ----------

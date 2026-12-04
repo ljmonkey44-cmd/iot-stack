@@ -77,6 +77,19 @@ app.get('/api/stats', async (req, res, next) => {
       [DEVICE, r.interval]
     );
     const s = rows[0];
+    // Nejnižší a nejvyšší teplota v období i s časem, kdy nastala
+    const extremes = await pool.query(
+      `SELECT (SELECT json_build_object('value', temperature, 'ts', ts)
+                 FROM sensor_data
+                WHERE device = $1 AND ts > now() - $2::interval AND temperature IS NOT NULL
+                ORDER BY temperature ASC, ts DESC LIMIT 1) AS min_temp,
+              (SELECT json_build_object('value', temperature, 'ts', ts)
+                 FROM sensor_data
+                WHERE device = $1 AND ts > now() - $2::interval AND temperature IS NOT NULL
+                ORDER BY temperature DESC, ts DESC LIMIT 1) AS max_temp`,
+      [DEVICE, r.interval]
+    );
+    Object.assign(s, extremes.rows[0]);
     // deska posílá každých 30 s → 2 vzorky = 1 minuta
     s.minutes_over_1000 = Math.round(s.samples_over_1000 / 2);
     res.json(s);
