@@ -100,6 +100,29 @@ app.get('/api/status', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// Trasa GPS trackeru (?range=…): poslední známá poloha + body za období
+app.get('/api/track', async (req, res, next) => {
+  const r = range(req.query.range);
+  try {
+    const last = await pool.query(
+      `SELECT ts, lat, lon, battery
+         FROM gps_data
+        WHERE device = 'tracker'
+        ORDER BY ts DESC
+        LIMIT 1`
+    );
+    const points = await pool.query(
+      `SELECT ts, lat, lon
+         FROM gps_data
+        WHERE device = 'tracker' AND ts > now() - $1::interval
+        ORDER BY ts
+        LIMIT 5000`,
+      [r.interval]
+    );
+    res.json({ last: last.rows[0] ?? null, points: points.rows });
+  } catch (err) { next(err); }
+});
+
 // Stránka (HTML, JS) ze složky public
 app.use(express.static('public'));
 

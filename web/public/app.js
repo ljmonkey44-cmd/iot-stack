@@ -196,6 +196,45 @@ async function loadStats() {
   $('s-over').textContent = m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
 }
 
+// ---------- GPS tracker: mapa s trasou ----------
+let map, trackLine, lastMarker, trackRange = null;
+function initMap() {
+  map = L.map('map', { zoomControl: true }).setView([49.99, 14.67], 13); // výchozí pohled: Říčany
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    maxZoom: 19,
+  }).addTo(map);
+  trackLine = L.polyline([], { color: '#38bdf8', weight: 3, opacity: 0.8 }).addTo(map);
+}
+
+async function loadTrack() {
+  if (!map) initMap();
+  const { last, points } = await getJSON(`/api/track?range=${currentRange}`);
+  if (!last) {
+    $('track-info').textContent = 'Zatím žádná poloha';
+    return;
+  }
+  const line = points.map((p) => [p.lat, p.lon]);
+  trackLine.setLatLngs(line);
+
+  const pos = [last.lat, last.lon];
+  const popup = `Poslední poloha<br>${fmtTime(last.ts, true)}`;
+  if (!lastMarker) {
+    lastMarker = L.circleMarker(pos, { radius: 8, color: '#f8fafc', weight: 2, fillColor: '#38bdf8', fillOpacity: 1 }).addTo(map);
+  }
+  lastMarker.setLatLng(pos).bindPopup(popup);
+
+  // Přiblížit jen při prvním načtení nebo změně rozsahu, ať mapa neskáče při obnovování
+  if (trackRange !== currentRange) {
+    if (line.length > 1) map.fitBounds(trackLine.getBounds(), { padding: [30, 30], maxZoom: 17 });
+    else map.setView(pos, 16);
+    trackRange = currentRange;
+  }
+
+  const battery = last.battery != null ? ` · baterie ${Math.round(last.battery)} %` : '';
+  $('track-info').textContent = `Naposledy ${fmtTime(last.ts, true)}${battery} · ${points.length} bodů`;
+}
+
 // ---------- přepínání rozsahu (platí pro všechny grafy) ----------
 function highlightRange() {
   document.querySelectorAll('#ranges button').forEach((b) => {
@@ -210,11 +249,16 @@ document.querySelectorAll('#ranges button').forEach((b) =>
     highlightRange();
     loadHistory().catch(console.error);
     loadStats().catch(console.error);
+    loadTrack().catch(console.error);
   }));
 
 // ---------- start a automatické obnovování ----------
 async function refresh() {
   try {
+    loadTrack().catch((err) => { // mapa nesmí shodit zbytek stránky
+      console.error(err);
+      $('track-info').textContent = 'Mapu nelze načíst';
+    });
     await Promise.all([loadLatest(), loadHistory(), loadStats()]);
   } catch (err) {
     console.error(err);

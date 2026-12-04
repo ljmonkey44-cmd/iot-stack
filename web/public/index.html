@@ -6,6 +6,8 @@
   <title>Kvalita vzduchu · pokoj</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body class="min-h-screen bg-slate-950 text-slate-100 antialiased">
   <main class="mx-auto max-w-5xl px-4 py-8 space-y-6">
@@ -102,8 +104,17 @@
       <div class="rounded-xl bg-slate-900 p-4"><p class="text-xs text-slate-400">Nad 1000 ppm</p><p id="s-over" class="mt-1 text-xl font-semibold">–</p></div>
     </section>
 
+    <!-- GPS tracker (LoRaWAN AT101) -->
+    <section class="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-lg font-medium">GPS tracker · mapa</h2>
+        <p id="track-info" class="text-sm text-slate-400">Načítám…</p>
+      </div>
+      <div id="map" class="h-80 rounded-xl"></div>
+    </section>
+
     <footer class="pt-4 text-center text-xs text-slate-500">
-      ESP32 + SCD41 (Wi-Fi) a EM300 (LoRaWAN) → MQTT → Node-RED → PostgreSQL → tato stránka · obnovuje se každých 30 s
+      ESP32 + SCD41 (Wi-Fi), EM300 a AT101 (LoRaWAN) → MQTT → Node-RED → PostgreSQL → tato stránka · obnovuje se každých 30 s
     </footer>
   </main>
 
