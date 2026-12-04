@@ -200,8 +200,8 @@ async function loadStats() {
 let map, trackLine, lastMarker, trackRange = null;
 function initMap() {
   map = L.map('map', { zoomControl: true }).setView([49.99, 14.67], 13); // výchozí pohled: Říčany
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap',
     maxZoom: 19,
   }).addTo(map);
   trackLine = L.polyline([], { color: '#38bdf8', weight: 3, opacity: 0.8 }).addTo(map);
