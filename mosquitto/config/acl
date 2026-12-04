@@ -1,11 +1,13 @@
-# Každé zařízení smí zapisovat jen do svého topicu,
-# Node-RED smí všechno pod home/ jen číst.
+# Každé zařízení smí zapisovat jen do svého topicu.
+# Node-RED smí všechno pod home/ číst a posílat downlinky na LoRa zařízení.
 
 user co2-sensor
 topic write home/co2-sensor/#
 
 user nodered
 topic read home/#
+topic write home/lora/downlink/#
 
 user gateway
 topic write home/lora/#
+topic read home/lora/downlink/#
