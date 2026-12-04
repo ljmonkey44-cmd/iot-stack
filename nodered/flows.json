@@ -239,7 +239,9 @@
         "y": 1040,
         "wires": [
             [
-                "21d29d7eb4a3f088"
+                "21d29d7eb4a3f088",
+                "9c3579f8d79ff820",
+                "e4291b11c774ae23"
             ]
         ]
     },
@@ -280,7 +282,143 @@
         ]
     },
     {
-        "id": "eae6f50cea3385e7",
+        "id": "9c3579f8d79ff820",
+        "type": "switch",
+        "z": "a0cc17f288a73e89",
+        "name": "",
+        "property": "payload.deviceName",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "eink-displej",
+                "vt": "str"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 550,
+        "y": 920,
+        "wires": [
+            [
+                "6e6231fa2866b3eb"
+            ]
+        ]
+    },
+    {
+        "id": "6e6231fa2866b3eb",
+        "type": "function",
+        "z": "a0cc17f288a73e89",
+        "name": "dotaz",
+        "func": "msg.deveui = String(msg.payload.devEUI).toLowerCase();\nmsg.query = `\n  SELECT co2, temperature, humidity,\n         to_char(ts AT TIME ZONE 'Europe/Prague', 'HH24:MI') AS cas\n  FROM sensor_data\n  WHERE device = 'co2-sensor'\n  ORDER BY ts DESC LIMIT 1`;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 830,
+        "y": 920,
+        "wires": [
+            [
+                "8f8f09b5d12c92f4"
+            ]
+        ]
+    },
+    {
+        "id": "8f8f09b5d12c92f4",
+        "type": "postgresql",
+        "z": "a0cc17f288a73e89",
+        "name": "",
+        "query": "",
+        "postgreSQLConfig": "f481c6afe8ae046a",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 1070,
+        "y": 920,
+        "wires": [
+            [
+                "3a4c9f69784e6e0c"
+            ]
+        ]
+    },
+    {
+        "id": "3a4c9f69784e6e0c",
+        "type": "function",
+        "z": "a0cc17f288a73e89",
+        "name": "displej",
+        "func": "const ID_TEPLOTA = 1;\nconst ID_CO2     = 2;\nconst ID_VLHKOST = 4;\nconst ID_CAS     = 6;\n\nconst r = msg.payload[0] || {};\n\nfunction text(id, s) {\n    const b = Buffer.from(String(s), 'utf8');\n    return Buffer.concat([Buffer.from([0xfb, 0x01, id, b.length]), b]);\n}\n\nconst co2 = r.co2 == null ? '---' : Math.round(r.co2);\nconst tep = r.temperature == null ? '---' : r.temperature.toFixed(1);\nconst vlh = r.humidity == null ? '---' : Math.round(r.humidity);\n\nconst data = Buffer.concat([\n    text(ID_TEPLOTA, `${tep} C`),\n    text(ID_CO2, `${co2} ppm`),\n    text(ID_VLHKOST, `${vlh} %`),\n    text(ID_CAS, r.cas || '--:--'),\n    Buffer.from([0xff, 0x3d, 0x02])\n]);\n\nnode.status({ text: `${co2} ppm, ${data.length} B` });\nmsg.topic = 'home/lora/downlink/' + msg.deveui;\nmsg.payload = { confirmed: false, fport: 85, data: data.toString('base64') };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1310,
+        "y": 780,
+        "wires": [
+            [
+                "514b8d7a16f77a74",
+                "dd071c7043bcda73"
+            ]
+        ]
+    },
+    {
+        "id": "514b8d7a16f77a74",
+        "type": "mqtt out",
+        "z": "a0cc17f288a73e89",
+        "name": "",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "72fe7d31be49ad9b",
+        "x": 1490,
+        "y": 720,
+        "wires": []
+    },
+    {
+        "id": "dd071c7043bcda73",
+        "type": "debug",
+        "z": "a0cc17f288a73e89",
+        "name": "debug 3",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1480,
+        "y": 940,
+        "wires": []
+    },
+    {
+        "id": "e4291b11c774ae23",
+        "type": "debug",
+        "z": "a0cc17f288a73e89",
+        "name": "debug 4",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 560,
+        "y": 1180,
+        "wires": []
+    },
+    {
+        "id": "6cbf0ccc07c4d6b3",
         "type": "global-config",
         "env": [],
         "modules": {
