@@ -5,6 +5,10 @@ posílá je přes MQTT do cloudu, Node-RED je zpracuje a uloží do PostgreSQL.
 Data zobrazuje vlastní webový dashboard (Node.js API + Chart.js) a pro
 pokročilou analýzu i Grafana.
 
+Stack rozšiřují LoRaWAN zařízení: venkovní senzor teploty a vlhkosti,
+GPS tracker s mapou na webu a e-ink displej, na který server posílá
+aktuální hodnoty zpět (downlink). Podrobnosti v [`docs/LORAWAN.md`](docs/LORAWAN.md).
+
 ![Vlastní dashboard](docs/web-dashboard.png)
 
 *Vlastní dashboard: aktuální hodnoty s doporučením, průběh CO₂ s limitem
@@ -26,6 +30,7 @@ flowchart LR
     subgraph Domov
         S["ESP32-S3 + SCD41<br/>(Stolní společník)"]
         HA["Home Assistant<br/>(lokální MQTT)"]
+        LG["LoRaWAN gateway UG56<br/>+ senzor, tracker, e-ink"]
     end
 
     subgraph Cloud["Google Cloud VM · Docker"]
@@ -41,6 +46,7 @@ flowchart LR
 
     S -- "MQTT · LAN" --> HA
     S -- "MQTT · internet :1883" --> M
+    LG <-- "MQTT home/lora/#" --> M
     M -- "home/#" --> N
     N -- "INSERT" --> P
     P -- "SELECT (web_reader)" --> W
@@ -77,6 +83,8 @@ Spojení do cloudu navazuje vždy zařízení, takže doma není potřeba oteví
 |---------------------------|-----------|-------|
 | `home/co2-sensor/state`   | zařízení → cloud | JSON s měřením, každých 30 s |
 | `home/co2-sensor/status`  | zařízení → cloud | `online` / `offline` (LWT) |
+| `home/lora/uplink`        | gateway → cloud  | rozkódované zprávy LoRaWAN zařízení |
+| `home/lora/downlink/<DevEUI>` | cloud → gateway | zpráva pro zařízení (e-ink displej) |
 
 **Payload**
 
@@ -96,15 +104,22 @@ Spojení do cloudu navazuje vždy zařízení, takže doma není potřeba oteví
 | `co2`         | REAL        | ppm |
 
 Čas doplňuje databáze při zápisu, protože zařízení nemá přesné hodiny.
+Venkovní LoRaWAN senzor se ukládá do stejné tabulky jako `device = 'em300-venku'`.
+
+**Tabulka `gps_data`** (viz [`db/init/02_gps.sql`](db/init/02_gps.sql)):
+`ts`, `device`, `lat`, `lon`, `battery`, `motion`, polohy GPS trackeru.
 
 **REST API vlastního dashboardu** (viz [`web/server.js`](web/server.js))
 
 | Endpoint | Vrací |
 |----------|-------|
-| `GET /api/latest` | poslední měření |
-| `GET /api/history?range=1h\|24h\|7d` | časovou řadu pro graf, průměrovanou (1 min / 5 min / 30 min) |
-| `GET /api/stats?range=…` | průměr, minimum, maximum a minuty nad 1000 ppm |
-| `GET /api/status` | zda je senzor online (měření mladší než 2 min) |
+| `GET /api/latest?device=…` | poslední měření |
+| `GET /api/history?device=…&range=1h\|24h\|7d` | časovou řadu pro graf, průměrovanou (1 min / 5 min / 30 min) |
+| `GET /api/stats?device=…&range=…` | průměr, minimum a maximum CO₂, minuty nad 1000 ppm, nejnižší a nejvyšší teplotu s časem |
+| `GET /api/status?device=…` | zda je zařízení online (podle stáří posledního měření) |
+| `GET /api/track?range=…` | poslední poloha GPS trackeru a body trasy |
+
+Parametr `device` je `co2-sensor` (pokoj, výchozí) nebo `em300-venku` (venek).
 
 API se k databázi připojuje jako uživatel `web_reader`, který smí jen `SELECT`.
 Rozsahy se berou jen ze seznamu povolených hodnot a ostatní vstupy se předávají
@@ -265,6 +280,8 @@ docker exec postgres pg_dump -U postgres iot_db > backup_$(date +%F).sql
 - Vlastní dashboard je za přihlášením (Caddy `basic_auth`), protože průběh CO₂
   prozrazuje, kdy je někdo doma. Web čte z DB jako uživatel jen pro čtení.
 - Poučení z reálného incidentu: [`docs/INCIDENT.md`](docs/INCIDENT.md).
+- Logy mají horní hranici (journald 200 MB, kontejnery 3 × 10 MB). Proč:
+  [`docs/VYPADEK-DISK.md`](docs/VYPADEK-DISK.md).
 
 ## Další rozvoj
 
@@ -273,7 +290,10 @@ docker exec postgres pg_dump -U postgres iot_db > backup_$(date +%F).sql
 - [x] Vlastní webový dashboard (Node.js API + Chart.js)
 - [ ] Data z Aqara FP2 (přítomnost) přes Home Assistant `mqtt_statestream`
 - [ ] TimescaleDB pro efektivní práci s časovými řadami
-- [ ] Panel online/offline stavu zařízení
+- [x] Stav online/offline zařízení na webu
+- [x] LoRaWAN: venkovní senzor, GPS tracker s mapou, e-ink displej (downlink)
+- [ ] Mapa pokrytí LoRaWAN z testeru Adeunis FTD
+- [ ] Automatická denní záloha databáze
 
 ## Autor
 
