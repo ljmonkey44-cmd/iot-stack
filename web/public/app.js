@@ -1,7 +1,7 @@
 // Frontend dashboardu: stahuje data z /api a vykresluje je.
-// Dvě zařízení: pokoj (stolní společník, CO2) a venek (LoRaWAN senzor EM300).
+// Dvě zařízení: pokoj (stolní společník, CO2) a venek (Zigbee senzor RETLUX RSH 309 přes Home Assistant).
 const ROOM = 'co2-sensor';
-const OUT = 'em300-venku';
+const OUT = 'venku';
 const REFRESH_MS = 30_000;
 let currentRange = '24h';
 let co2Chart, tempChart, humChart;

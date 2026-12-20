@@ -10,7 +10,9 @@ const pool = new pg.Pool();
 // online = do kolika sekund od posledního měření je zařízení "online".
 const DEVICES = {
   'co2-sensor':  { online: 120 },   // stolní společník, posílá každých 30 s
-  'em300-venku': { online: 1500 },  // LoRaWAN senzor venku, posílá à 1–10 min
+  'em300-venku': { online: 1500 },  // LoRaWAN senzor venku (zapůjčený kit, historická data)
+  'venku':       { online: 7200 },  // Zigbee senzor RETLUX RSH 309 přes Home Assistant;
+                                    // posílá při změně, za stálého počasí i jen jednou za hodinu
 };
 const DEFAULT_DEVICE = 'co2-sensor';
 const device = (q) => (Object.hasOwn(DEVICES, q) ? q : DEFAULT_DEVICE);

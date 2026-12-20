@@ -47,10 +47,10 @@
       </div>
     </section>
 
-    <!-- Venku (LoRaWAN senzor EM300) -->
+    <!-- Venku (Zigbee senzor přes Home Assistant) -->
     <section class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="text-lg font-medium">Venku <span class="text-sm font-normal text-slate-500">· LoRaWAN senzor</span></h2>
+        <h2 class="text-lg font-medium">Venku <span class="text-sm font-normal text-slate-500">· Zigbee senzor</span></h2>
         <span class="inline-flex items-center gap-2 rounded-full bg-slate-800 px-3 py-1 text-sm text-slate-300">
           <span id="out-status-dot" class="h-2 w-2 rounded-full bg-slate-500"></span>
           <span id="out-status-text">Zjišťuji stav…</span>
@@ -119,7 +119,7 @@
     </section>
 
     <footer class="pt-4 text-center text-xs text-slate-500">
-      ESP32 + SCD41 (Wi-Fi), EM300 a AT101 (LoRaWAN) → MQTT → Node-RED → PostgreSQL → tato stránka · obnovuje se každých 30 s
+      ESP32 + SCD41 (Wi-Fi), Zigbee senzor (Home Assistant), AT101 (LoRaWAN) → MQTT → Node-RED → PostgreSQL → tato stránka · obnovuje se každých 30 s
     </footer>
   </main>
 

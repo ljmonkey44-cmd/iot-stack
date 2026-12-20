@@ -11,3 +11,6 @@ topic write home/lora/downlink/#
 user gateway
 topic write home/lora/#
 topic read home/lora/downlink/#
+
+user homeassistant
+topic write home/venku/#
