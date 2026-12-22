@@ -40,11 +40,19 @@ function setLevel(cardId, level) {
   card.classList.add(...STYLES[level].split(' '));
 }
 
-function co2Level(v)  { return v < 1000 ? 'good' : v < 1500 ? 'warn' : 'bad'; }
+// Stupně CO2: úroveň (barva karty), text pod hodnotou a nadpis karty Větrání
+const CO2_STEPS = [
+  { max: 1000,     level: 'good', hint: 'Vzduch je v pořádku',  vent: null },
+  { max: 1200,     level: 'warn', hint: 'Čas vyvětrat',         vent: 'Vyvětrej' },
+  { max: 1600,     level: 'warn', hint: 'V blízké době vyvětrej', vent: 'Brzy vyvětrej' },
+  { max: 2000,     level: 'bad',  hint: 'Vyvětrej',             vent: 'Vyvětrej' },
+  { max: Infinity, level: 'bad',  hint: 'Můžeš ještě dýchat?',  vent: 'Můžeš ještě dýchat?' },
+];
+const co2Step = (v) => CO2_STEPS.find((s) => v < s.max);
+function co2Level(v)  { return co2Step(v).level; }
 function tempLevel(v) { return v >= 19 && v <= 25 ? 'good' : v >= 17 && v <= 27 ? 'warn' : 'bad'; }
 function humLevel(v)  { return v >= 40 && v <= 60 ? 'good' : v >= 30 && v <= 70 ? 'warn' : 'bad'; }
 
-const CO2_HINT  = { good: 'Vzduch je v pořádku', warn: 'Čas vyvětrat', bad: 'Vyvětrej co nejdřív' };
 const TEMP_HINT = { good: 'Příjemná teplota', warn: 'Mimo komfortní rozsah', bad: 'Výrazně mimo komfort' };
 const HUM_HINT  = { good: 'Ideální vlhkost', warn: (v) => v < 40 ? 'Sušší vzduch' : 'Vlhčí vzduch',
                     bad: (v) => v < 30 ? 'Velmi suchý vzduch' : 'Riziko plísní' };
@@ -73,7 +81,7 @@ async function loadLatest() {
     $('temp').textContent = fmt1(room.temperature);
     $('hum').textContent  = Math.round(room.humidity);
     const lc = co2Level(room.co2), lt = tempLevel(room.temperature), lh = humLevel(room.humidity);
-    setLevel('card-co2', lc);  $('co2-hint').textContent  = hint(CO2_HINT, lc, room.co2);
+    setLevel('card-co2', lc);  $('co2-hint').textContent  = co2Step(room.co2).hint;
     setLevel('card-temp', lt); $('temp-hint').textContent = hint(TEMP_HINT, lt, room.temperature);
     setLevel('card-hum', lh);  $('hum-hint').textContent  = hint(HUM_HINT, lh, room.humidity);
     $('updated').textContent = `Poslední měření: ${fmtTime(room.ts, true)}`;
@@ -106,10 +114,11 @@ async function loadLatest() {
     ? 'Venku je sušší vzduch, vlhkost v pokoji klesne.'
     : 'Venku je vlhčí vzduch, vlhkost v pokoji stoupne.';
 
-  if (room.co2 >= 1000) {
-    $('vent-title').textContent = room.co2 >= 1500 ? 'Vyvětrej hned' : 'Vyvětrej';
+  const step = co2Step(room.co2);
+  if (step.vent) {
+    $('vent-title').textContent = step.vent;
     $('vent-text').textContent = `CO₂ je ${Math.round(room.co2)} ppm. ${humEffect}`;
-    setLevel('card-vent', room.co2 >= 1500 ? 'bad' : 'warn');
+    setLevel('card-vent', step.level);
   } else if (room.humidity > 60 && drier) {
     $('vent-title').textContent = 'Vyvětrej kvůli vlhkosti';
     $('vent-text').textContent = humEffect;
@@ -204,45 +213,6 @@ async function loadStats() {
     : '\u00a0';
 }
 
-// ---------- GPS tracker: mapa s trasou ----------
-let map, trackLine, lastMarker, trackRange = null;
-function initMap() {
-  map = L.map('map', { zoomControl: true }).setView([49.99, 14.67], 13); // výchozí pohled: Říčany
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap',
-    maxZoom: 19,
-  }).addTo(map);
-  trackLine = L.polyline([], { color: '#38bdf8', weight: 3, opacity: 0.8 }).addTo(map);
-}
-
-async function loadTrack() {
-  if (!map) initMap();
-  const { last, points } = await getJSON(`/api/track?range=${currentRange}`);
-  if (!last) {
-    $('track-info').textContent = 'Zatím žádná poloha';
-    return;
-  }
-  const line = points.map((p) => [p.lat, p.lon]);
-  trackLine.setLatLngs(line);
-
-  const pos = [last.lat, last.lon];
-  const popup = `Poslední poloha<br>${fmtTime(last.ts, true)}`;
-  if (!lastMarker) {
-    lastMarker = L.circleMarker(pos, { radius: 8, color: '#f8fafc', weight: 2, fillColor: '#38bdf8', fillOpacity: 1 }).addTo(map);
-  }
-  lastMarker.setLatLng(pos).bindPopup(popup);
-
-  // Přiblížit jen při prvním načtení nebo změně rozsahu, ať mapa neskáče při obnovování
-  if (trackRange !== currentRange) {
-    if (line.length > 1) map.fitBounds(trackLine.getBounds(), { padding: [30, 30], maxZoom: 17 });
-    else map.setView(pos, 16);
-    trackRange = currentRange;
-  }
-
-  const battery = last.battery != null ? ` · baterie ${Math.round(last.battery)} %` : '';
-  $('track-info').textContent = `Naposledy ${fmtTime(last.ts, true)}${battery} · ${points.length} bodů`;
-}
-
 // ---------- přepínání rozsahu (platí pro všechny grafy) ----------
 function highlightRange() {
   document.querySelectorAll('#ranges button').forEach((b) => {
@@ -257,16 +227,11 @@ document.querySelectorAll('#ranges button').forEach((b) =>
     highlightRange();
     loadHistory().catch(console.error);
     loadStats().catch(console.error);
-    loadTrack().catch(console.error);
   }));
 
 // ---------- start a automatické obnovování ----------
 async function refresh() {
   try {
-    loadTrack().catch((err) => { // mapa nesmí shodit zbytek stránky
-      console.error(err);
-      $('track-info').textContent = 'Mapu nelze načíst';
-    });
     await Promise.all([loadLatest(), loadHistory(), loadStats()]);
   } catch (err) {
     console.error(err);
