@@ -165,7 +165,7 @@ function upsert(chart, canvasId, data, options = baseOptions) {
 // Graf CO2 má navíc skrytou osu 0–1 pro pruh „u stolu“
 const co2Options = {
   ...baseOptions,
-  scales: { ...baseOptions.scales, p: { display: false, min: 0, max: 1 } },
+  scales: { ...baseOptions.scales, p: { axis: 'y', display: false, min: 0, max: 1 } },
   plugins: {
     ...baseOptions.plugins,
     tooltip: {
