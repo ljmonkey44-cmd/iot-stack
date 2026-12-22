@@ -4,7 +4,8 @@ const ROOM = 'co2-sensor';
 const OUT = 'venku';
 const REFRESH_MS = 30_000;
 let currentRange = '24h';
-let co2Chart, tempChart, humChart;
+let co2Chart, tempChart, humChart, scoreChart;
+const BUCKET = { '1h': 60, '24h': 300, '7d': 1800 }; // stejné jako na serveru
 
 // ---------- pomocné funkce ----------
 const $ = (id) => document.getElementById(id);
@@ -156,19 +157,48 @@ function merge(a, b) {
   return keys.map((t) => ({ t, room: ma.get(t), out: mb.get(t) }));
 }
 
-function upsert(chart, canvasId, data) {
+function upsert(chart, canvasId, data, options = baseOptions) {
   if (chart) { chart.data = data; chart.update('none'); return chart; }
-  return new Chart($(canvasId), { type: 'line', data, options: baseOptions });
+  return new Chart($(canvasId), { type: 'line', data, options });
+}
+
+// Graf CO2 má navíc skrytou osu 0–1 pro pruh „u stolu“
+const co2Options = {
+  ...baseOptions,
+  scales: { ...baseOptions.scales, p: { display: false, min: 0, max: 1 } },
+  plugins: {
+    ...baseOptions.plugins,
+    tooltip: {
+      filter: (item) => item.dataset.yAxisID !== 'p' || item.raw === 1,
+      callbacks: { label: (item) => item.dataset.yAxisID === 'p'
+        ? 'U stolu' : `${item.dataset.label}: ${item.formattedValue}` },
+    },
+  },
+};
+
+// Pro každý kbelík grafu: byl jsi v něm aspoň chvíli u stolu? (1 = ano)
+function presenceSeries(rows, p, bucketSec) {
+  const ev = p.events.map((e) => ({ t: new Date(e.ts).getTime(), v: e.present }));
+  let state = p.initial, k = 0;
+  return rows.map((r) => {
+    const t0 = new Date(r.t).getTime(), t1 = t0 + bucketSec * 1000;
+    while (k < ev.length && ev[k].t < t0) { state = ev[k].v; k++; }
+    let any = state;
+    for (let j = k; j < ev.length && ev[j].t < t1; j++) if (ev[j].v) any = true;
+    return any ? 1 : 0;
+  });
 }
 
 async function loadHistory() {
-  const [roomRows, outRows] = await Promise.all([
+  const [roomRows, outRows, presence] = await Promise.all([
     getJSON(`/api/history?device=${ROOM}&range=${currentRange}`),
     getJSON(`/api/history?device=${OUT}&range=${currentRange}`),
+    getJSON(`/api/presence?range=${currentRange}`).catch(() => ({ initial: false, events: [] })),
   ]);
   const rows = merge(roomRows, outRows);
   const labels = rows.map((r) => fmtTime(r.t, currentRange === '7d'));
   const pick = (who, key) => rows.map((r) => r[who]?.[key] ?? null);
+  const atDesk = presenceSeries(rows, presence, BUCKET[currentRange]);
 
   co2Chart = upsert(co2Chart, 'chart-co2', {
     labels,
@@ -177,8 +207,12 @@ async function loadHistory() {
         { backgroundColor: 'rgba(245,158,11,0.12)', fill: true }),
       line('Limit 1000 ppm', rows.map(() => 1000), '#ef4444',
         { borderDash: [6, 6], borderWidth: 1, fill: false }),
+      ...(atDesk.includes(1) ? [{
+        label: 'U stolu', data: atDesk, yAxisID: 'p', stepped: true, fill: 'origin',
+        backgroundColor: 'rgba(56,189,248,0.10)', borderWidth: 0, pointRadius: 0,
+      }] : []),
     ],
-  });
+  }, co2Options);
   tempChart = upsert(tempChart, 'chart-temp', {
     labels,
     datasets: [
@@ -213,6 +247,102 @@ async function loadStats() {
     : '\u00a0';
 }
 
+// ---------- přehledy: větrání, výhled, noc vs. den ----------
+function ago(iso) {
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (min < 60) return `před ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return min % 60 ? `před ${h} h ${min % 60} min` : `před ${h} h`;
+  return `před ${Math.floor(h / 24)} d ${h % 24} h`;
+}
+
+async function loadInsights() {
+  const { ventilation: v, forecast: f } = await getJSON('/api/insights');
+
+  if (v) {
+    $('ins-vent').textContent = ago(v.end);
+    $('ins-vent-text').textContent =
+      `CO₂ kleslo z ${v.from} na ${v.to} ppm (${fmtTime(v.start)}–${fmtTime(v.end)}).`;
+  } else {
+    $('ins-vent').textContent = 'Za 48 h ne';
+    $('ins-vent-text').textContent = 'V datech není žádný výrazný pokles CO₂.';
+  }
+
+  if (!f) {
+    $('ins-fc').textContent = 'Málo dat';
+    $('ins-fc-text').textContent = 'Potřebuji aspoň 10 minut čerstvých měření.';
+  } else if (f.slope <= -5) {
+    $('ins-fc').textContent = 'Klesá';
+    $('ins-fc-text').textContent = `O ${fmt1(-f.slope)} ppm za minutu, nejspíš větráš.`;
+  } else if (f.minutes != null && f.minutes <= 180) {
+    $('ins-fc').textContent = `Za ~${f.minutes} min`;
+    $('ins-fc-text').textContent = `překročí ${f.next} ppm (roste o ${fmt1(f.slope)} ppm/min).`;
+  } else {
+    $('ins-fc').textContent = 'Stabilní';
+    $('ins-fc-text').textContent = f.next
+      ? `Další hranice ${f.next} ppm v dohledné době nehrozí.`
+      : 'CO₂ se teď výrazně nemění.';
+  }
+}
+
+// Známka dne podle podílu času nad 1000 ppm
+const GRADES = [
+  { max: 5,        grade: 'A', color: '#34d399' },
+  { max: 15,       grade: 'B', color: '#a3e635' },
+  { max: 30,       grade: 'C', color: '#facc15' },
+  { max: 50,       grade: 'D', color: '#fb923c' },
+  { max: Infinity, grade: 'E', color: '#ef4444' },
+];
+const gradeOf = (pct) => GRADES.find((g) => pct < g.max);
+
+async function loadDaily() {
+  const d = await getJSON('/api/daily');
+  const labels = d.days.map((x) => new Date(`${x.day}T12:00:00`)
+    .toLocaleDateString('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric' }));
+  const grades = d.days.map((x) => gradeOf(x.pct_over));
+  const data = {
+    labels,
+    datasets: [{
+      label: '% času nad 1000 ppm',
+      data: d.days.map((x) => x.pct_over),
+      backgroundColor: grades.map((g) => g.color),
+      borderRadius: 6,
+    }],
+  };
+  const options = {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: { callbacks: { label: (i) =>
+        `Známka ${grades[i.dataIndex].grade}: ${i.raw} % času nad 1000 ppm, průměr ${d.days[i.dataIndex].avg_co2} ppm` } },
+    },
+    scales: {
+      x: { ticks: { color: tickColor }, grid: { display: false } },
+      y: { min: 0, max: 100, ticks: { color: tickColor, callback: (v) => `${v} %` }, grid: { color: gridColor } },
+    },
+  };
+  if (scoreChart) { scoreChart.data = data; scoreChart.update('none'); }
+  else scoreChart = new Chart($('chart-score'), { type: 'bar', data, options });
+
+  const today = d.days[d.days.length - 1];
+  $('score-today').textContent = today
+    ? `Dnes: ${gradeOf(today.pct_over).grade} (${today.pct_over} % času nad 1000 ppm)` : '\u00a0';
+
+  // Noc (22–7 h) vs. den
+  if (d.night_avg != null && d.day_avg != null) {
+    $('ins-dn').textContent = `${d.night_avg} / ${d.day_avg} ppm`;
+    const ratio = Math.round((d.night_avg / d.day_avg - 1) * 100);
+    $('ins-dn-text').textContent = ratio >= 10
+      ? `V noci je CO₂ o ${ratio} % vyšší než ve dne. Zkus spát s pootevřeným oknem.`
+      : ratio <= -10
+        ? `V noci je vzduch o ${-ratio} % lepší než ve dne.`
+        : 'V noci i ve dne je vzduch podobný.';
+  } else {
+    $('ins-dn').textContent = '–';
+    $('ins-dn-text').textContent = 'Zatím málo dat pro noc i den.';
+  }
+}
+
 // ---------- přepínání rozsahu (platí pro všechny grafy) ----------
 function highlightRange() {
   document.querySelectorAll('#ranges button').forEach((b) => {
@@ -232,6 +362,9 @@ document.querySelectorAll('#ranges button').forEach((b) =>
 // ---------- start a automatické obnovování ----------
 async function refresh() {
   try {
+    // přehledy nesmí shodit zbytek stránky
+    loadInsights().catch(console.error);
+    loadDaily().catch(console.error);
     await Promise.all([loadLatest(), loadHistory(), loadStats()]);
   } catch (err) {
     console.error(err);

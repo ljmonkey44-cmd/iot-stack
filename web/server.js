@@ -115,6 +115,125 @@ app.get('/api/status', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// ---------- Přehledy: větrání, výhled CO2, denní skóre, noc vs. den, přítomnost ----------
+
+// Poslední větrání + výhled, kdy CO2 překročí další hranici
+app.get('/api/insights', async (req, res, next) => {
+  try {
+    // 1minutové průměry za 48 h
+    const { rows } = await pool.query(
+      `SELECT to_timestamp(floor(extract(epoch FROM ts) / 60) * 60) AS t,
+              avg(co2)::float AS v
+         FROM sensor_data
+        WHERE device = 'co2-sensor' AND ts > now() - interval '48 hours' AND co2 IS NOT NULL
+        GROUP BY t
+        ORDER BY t`
+    );
+    res.json({ ventilation: lastVentilation(rows), forecast: forecast(rows) });
+  } catch (err) { next(err); }
+});
+
+// Větrání = pokles CO2 aspoň o 250 ppm a o 25 % během nejvýš 30 minut.
+// Mezery delší než 10 min (senzor nebo server neběžel) se nepřeklenují.
+function lastVentilation(rows) {
+  const MIN = 60_000, WINDOW = 30 * MIN, GAP = 10 * MIN;
+  const pts = rows.map((r) => ({ t: new Date(r.t).getTime(), v: r.v }));
+  let last = null;
+  for (let i = 0; i < pts.length; i++) {
+    let minIdx = i;
+    for (let j = i + 1; j < pts.length; j++) {
+      if (pts[j].t - pts[i].t > WINDOW || pts[j].t - pts[j - 1].t > GAP) break;
+      if (pts[j].v < pts[minIdx].v) minIdx = j;
+    }
+    const drop = pts[i].v - pts[minIdx].v;
+    if (minIdx > i && drop >= Math.max(250, 0.25 * pts[i].v)) {
+      // začátek = nejvyšší bod před minimem, konec = minimum (případně ještě klesá dál)
+      let peak = i;
+      for (let k = i; k < minIdx; k++) if (pts[k].v > pts[peak].v) peak = k;
+      let end = minIdx;
+      while (end + 1 < pts.length && pts[end + 1].v <= pts[end].v &&
+             pts[end + 1].t - pts[end].t <= GAP) end++;
+      last = {
+        start: new Date(pts[peak].t).toISOString(),
+        end: new Date(pts[end].t).toISOString(),
+        from: Math.round(pts[peak].v),
+        to: Math.round(pts[end].v),
+      };
+      i = end; // další větrání hledáme až za tímto
+    }
+  }
+  return last;
+}
+
+// Lineární regrese posledních 20 minut: o kolik ppm za minutu CO2 roste
+function forecast(rows) {
+  const now = Date.now();
+  const pts = rows
+    .map((r) => ({ t: new Date(r.t).getTime(), v: r.v }))
+    .filter((p) => now - p.t <= 20 * 60_000);
+  if (pts.length < 10 || now - pts[pts.length - 1].t > 5 * 60_000) return null;
+  const n = pts.length;
+  const mx = pts.reduce((a, p) => a + p.t, 0) / n;
+  const my = pts.reduce((a, p) => a + p.v, 0) / n;
+  let num = 0, den = 0;
+  for (const p of pts) { num += (p.t - mx) * (p.v - my); den += (p.t - mx) ** 2; }
+  const slope = (num / den) * 60_000; // ppm za minutu
+  const current = pts[n - 1].v;
+  const next = [1000, 1200, 1600, 2000].find((x) => x > current) ?? null;
+  const minutes = slope > 1 && next ? Math.round((next - current) / slope) : null;
+  return { current: Math.round(current), slope: Math.round(slope * 10) / 10, next, minutes };
+}
+
+// Den po dni za posledních 7 dní (místní čas) + průměr v noci a ve dne
+app.get('/api/daily', async (req, res, next) => {
+  const NIGHT = `(extract(hour FROM ts AT TIME ZONE 'Europe/Prague') >= 22
+                  OR extract(hour FROM ts AT TIME ZONE 'Europe/Prague') < 7)`;
+  const SINCE = `((date_trunc('day', now() AT TIME ZONE 'Europe/Prague') - interval '6 days')
+                  AT TIME ZONE 'Europe/Prague')`;
+  try {
+    const days = await pool.query(
+      `SELECT to_char(ts AT TIME ZONE 'Europe/Prague', 'YYYY-MM-DD') AS day,
+              round(avg(co2))::int AS avg_co2,
+              round(100.0 * count(*) FILTER (WHERE co2 > 1000) / count(*))::int AS pct_over
+         FROM sensor_data
+        WHERE device = 'co2-sensor' AND co2 IS NOT NULL AND ts >= ${SINCE}
+        GROUP BY day
+        ORDER BY day`
+    );
+    const dn = await pool.query(
+      `SELECT round(avg(co2) FILTER (WHERE ${NIGHT}))::int     AS night_avg,
+              round(avg(co2) FILTER (WHERE NOT ${NIGHT}))::int AS day_avg
+         FROM sensor_data
+        WHERE device = 'co2-sensor' AND co2 IS NOT NULL AND ts >= ${SINCE}`
+    );
+    res.json({ days: days.rows, ...dn.rows[0] });
+  } catch (err) { next(err); }
+});
+
+// Přítomnost u stolu (FP2 přes Home Assistant): stav před začátkem období + změny v něm
+app.get('/api/presence', async (req, res, next) => {
+  const r = range(req.query.range);
+  try {
+    const before = await pool.query(
+      `SELECT present FROM presence_events
+        WHERE zone = 'stul' AND ts <= now() - $1::interval
+        ORDER BY ts DESC LIMIT 1`,
+      [r.interval]
+    );
+    const events = await pool.query(
+      `SELECT ts, present FROM presence_events
+        WHERE zone = 'stul' AND ts > now() - $1::interval
+        ORDER BY ts`,
+      [r.interval]
+    );
+    res.json({ initial: before.rows[0]?.present ?? false, events: events.rows });
+  } catch (err) {
+    // tabulka zatím neexistuje → stránka funguje dál, jen bez přítomnosti
+    if (err.code === '42P01') return res.json({ initial: false, events: [] });
+    next(err);
+  }
+});
+
 // Trasa GPS trackeru (?range=…): poslední známá poloha + body za období
 app.get('/api/track', async (req, res, next) => {
   const r = range(req.query.range);

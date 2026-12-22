@@ -14,3 +14,4 @@ topic read home/lora/downlink/#
 
 user homeassistant
 topic write home/venku/#
+topic write home/presence/#

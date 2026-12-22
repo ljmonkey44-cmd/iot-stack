@@ -118,6 +118,9 @@ Venkovní LoRaWAN senzor se ukládá do stejné tabulky jako `device = 'em300-ve
 | `GET /api/stats?device=…&range=…` | průměr, minimum a maximum CO₂, minuty nad 1000 ppm, nejnižší a nejvyšší teplotu s časem |
 | `GET /api/status?device=…` | zda je zařízení online (podle stáří posledního měření) |
 | `GET /api/track?range=…` | poslední poloha GPS trackeru a body trasy |
+| `GET /api/insights` | poslední větrání (pokles CO₂ ≥ 250 ppm a 25 % do 30 min) a výhled, kdy CO₂ překročí další hranici |
+| `GET /api/daily` | posledních 7 dní: průměr a podíl času nad 1000 ppm, průměr CO₂ v noci (22–7 h) a ve dne |
+| `GET /api/presence?range=…` | přítomnost u stolu (Aqara FP2): stav na začátku období a jeho změny |
 
 Parametr `device` je `co2-sensor` (pokoj, výchozí) nebo `em300-venku` (venek).
 
